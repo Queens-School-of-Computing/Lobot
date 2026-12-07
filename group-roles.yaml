@@ -327,3 +327,15 @@ roles:
   - access:servers!user={user}
   - servers!user={user}
   - read:users!user={user}
+- name: group-wildfirediscoverydrone-users
+  user: group-qmind-wdd
+  members:
+  - vionahk
+  - hreehal-star
+  - lucyszhang
+  - shahnishiii
+  - waffleshd
+  scopes:
+  - access:servers!user={user}
+  - servers!user={user}
+  - read:users!user={user}
