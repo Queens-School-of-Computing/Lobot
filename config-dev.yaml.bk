@@ -22,3 +22,19 @@ hub:
           name: lobot-github-token
           key: token
           optional: true
+    # GitHub OAuth app for the access-request form's own sign-in (any GitHub
+    # account, no hub login). Created by hand:
+    # kubectl create secret generic lobot-form-oauth -n jhub --from-literal=client_id=... --from-literal=client_secret=...
+    # optional: without it the form falls back to the hub login (org members only).
+    LOBOT_FORM_GITHUB_CLIENT_ID:
+      valueFrom:
+        secretKeyRef:
+          name: lobot-form-oauth
+          key: client_id
+          optional: true
+    LOBOT_FORM_GITHUB_CLIENT_SECRET:
+      valueFrom:
+        secretKeyRef:
+          name: lobot-form-oauth
+          key: client_secret
+          optional: true

@@ -313,14 +313,76 @@ hub:
                   return (k, display)
           return ('', '')
 
+      # --- Form-only GitHub sign-in for /hub/request-access ---
+      # The hub's own login only admits org members (allowed_organizations),
+      # so the form has its own GitHub OAuth app: it proves who the person is
+      # and fills in their details, for any GitHub account, without logging
+      # them into the hub. Client id/secret come from the Kubernetes Secret
+      # lobot-form-oauth (see hub.extraEnv); without it the form falls back to
+      # the hub login (org members only). The OAuth token is used once and
+      # dropped; only login/name/email are kept, in a signed cookie for a day.
+      _FORM_OAUTH_ID     = os.environ.get('LOBOT_FORM_GITHUB_CLIENT_ID', '').strip()
+      _FORM_OAUTH_SECRET = os.environ.get('LOBOT_FORM_GITHUB_CLIENT_SECRET', '').strip()
+      _FORM_ID_COOKIE    = 'lobot-request-id'
+      _FORM_STATE_COOKIE = 'lobot-request-state'
+
+      def _form_oauth_enabled():
+          return bool(_FORM_OAUTH_ID and _FORM_OAUTH_SECRET)
+
+      def _form_cookie_path(handler):
+          return handler.hub.base_url + 'request-access'
+
+      def _form_safe_next(handler, nxt):
+          # Only ever send people back to the form itself (no open redirect)
+          home = handler.hub.base_url + 'request-access'
+          if nxt and nxt.startswith(home) and '//' not in nxt and '\\' not in nxt:
+              return nxt
+          return home
+
+      def _form_identity(handler):
+          # {'login', 'name', 'email'} from a form sign-in, or None
+          try:
+              raw = handler.get_secure_cookie(_FORM_ID_COOKIE, max_age_days=1)
+              if raw:
+                  d = _gh_json.loads(raw)
+                  if d.get('login'):
+                      return d
+          except Exception:
+              pass
+          return None
+
       def _request_identity(handler):
-          # (signed_in_as, login_url) for the access-request form. Signing in
-          # goes through GitHub OAuth, so a signed-in name is a verified
-          # GitHub identity. Only org members can sign in (allowed_organizations).
+          # (signed_in_as, login_url, form_id) for the access-request form.
+          # Either way the name comes from GitHub OAuth, so it is a verified
+          # GitHub identity. A hub login wins over a form sign-in.
           from tornado.httputil import url_concat
           user = handler.current_user
-          base = handler.settings.get('login_url') or (handler.hub.base_url + 'login')
-          return (user.name if user else ''), url_concat(base, {'next': handler.request.uri})
+          if _form_oauth_enabled():
+              login_url = url_concat(handler.hub.base_url + 'request-access/github',
+                                     {'next': handler.request.uri})
+          else:
+              base = handler.settings.get('login_url') or (handler.hub.base_url + 'login')
+              login_url = url_concat(base, {'next': handler.request.uri})
+          if user:
+              return user.name, login_url, None
+          fid = _form_identity(handler) if _form_oauth_enabled() else None
+          return (fid['login'] if fid else ''), login_url, fid
+
+      def _identity_ctx(handler, runtime):
+          # Everything the template needs about who is filling in the form
+          from tornado.httputil import url_concat
+          signed_in_as, login_url, fid = _request_identity(handler)
+          ctx = _signed_in_context(runtime, signed_in_as)
+          if fid:
+              # From the OAuth sign-in: includes a private primary email
+              ctx['gh_name'] = fid.get('name') or ctx['gh_name']
+              ctx['gh_email'] = fid.get('email') or ctx['gh_email']
+              ctx['signout_url'] = url_concat(handler.hub.base_url + 'request-access/github/forget',
+                                              {'next': handler.request.uri})
+          else:
+              ctx['signout_url'] = handler.hub.base_url + 'logout'
+          ctx['form_oauth'] = _form_oauth_enabled()
+          return signed_in_as, login_url, ctx
 
       def _signed_in_context(runtime, signed_in_as):
           # For a signed-in user: are they an existing Lobot user (listed in
@@ -678,8 +740,7 @@ hub:
               except Exception:
                   pass
               supervisors = runtime.get('supervisors', {}) or {}
-              signed_in_as, login_url = _request_identity(self)
-              ctx = _signed_in_context(runtime, signed_in_as)
+              signed_in_as, login_url, ctx = _identity_ctx(self, runtime)
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
               lab_options = _lab_options(supervisors)
               html = await self.render_template('access-request.html',
@@ -708,8 +769,7 @@ hub:
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
               lab_options = _lab_options(supervisors)
               locked_lab  = _locked_lab(self, lab_options)
-              signed_in_as, login_url = _request_identity(self)
-              ctx = _signed_in_context(runtime, signed_in_as)
+              signed_in_as, login_url, ctx = _identity_ctx(self, runtime)
               existing_user = ctx['existing_user']
               if signed_in_as:
                   # Signed in: the request is always for the signed-in account,
@@ -883,12 +943,94 @@ hub:
                   self.finish(await _render(error='Failed to send your request. Please email help@cs.queensu.ca directly.'))
 
 
+      class AccessRequestGitHubLoginHandler(BaseHandler):
+          # Start the form-only GitHub sign-in. The callback URL is the one
+          # registered on the OAuth app (.../hub/request-access/github/callback).
+          def get(self):
+              from tornado.httputil import url_concat
+              import secrets as _secrets
+              nxt = _form_safe_next(self, self.get_query_argument('next', ''))
+              if not _form_oauth_enabled():
+                  self.redirect(url_concat(self.hub.base_url + 'login', {'next': nxt}))
+                  return
+              state = _secrets.token_urlsafe(24)
+              self.set_secure_cookie(_FORM_STATE_COOKIE, _gh_json.dumps({'s': state, 'n': nxt}),
+                                     expires_days=1, path=_form_cookie_path(self), httponly=True,
+                                     secure=self.request.protocol == 'https')
+              self.redirect(url_concat('https://github.com/login/oauth/authorize', {
+                  'client_id': _FORM_OAUTH_ID, 'scope': 'user:email', 'state': state,
+                  'allow_signup': 'true'}))
+
+      class AccessRequestGitHubCallbackHandler(BaseHandler):
+          def get(self):
+              import hmac as _hmac, urllib.parse as _up
+              home = self.hub.base_url + 'request-access'
+              path = _form_cookie_path(self)
+              try:
+                  st = _gh_json.loads(self.get_secure_cookie(_FORM_STATE_COOKIE, max_age_days=0.05) or b'{}')
+              except Exception:
+                  st = {}
+              self.clear_cookie(_FORM_STATE_COOKIE, path=path)
+              nxt = _form_safe_next(self, st.get('n', ''))
+              state = self.get_query_argument('state', '')
+              code = self.get_query_argument('code', '')
+              if not _form_oauth_enabled() or not code or not st.get('s') or not _hmac.compare_digest(st['s'], state):
+                  # Cancelled on GitHub, expired, or forged: just go back to the form
+                  self.log.info('[access-request] form sign-in abandoned or state mismatch')
+                  self.redirect(nxt)
+                  return
+              try:
+                  req = urllib.request.Request('https://github.com/login/oauth/access_token',
+                      data=_up.urlencode({'client_id': _FORM_OAUTH_ID, 'client_secret': _FORM_OAUTH_SECRET,
+                                          'code': code}).encode(),
+                      headers={'Accept': 'application/json', 'User-Agent': 'lobot-hub-access-request'})
+                  with urllib.request.urlopen(req, timeout=10) as r:
+                      token = (_gh_json.loads(r.read()) or {}).get('access_token', '')
+                  if not token:
+                      raise ValueError('no access_token in GitHub response')
+                  def _get(p):
+                      rq = urllib.request.Request('https://api.github.com' + p, headers={
+                          'Accept': 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28',
+                          'User-Agent': 'lobot-hub-access-request', 'Authorization': f'Bearer {token}'})
+                      with urllib.request.urlopen(rq, timeout=10) as r:
+                          return _gh_json.loads(r.read())
+                  me = _get('/user')
+                  email = me.get('email') or ''
+                  try:
+                      emails = _get('/user/emails') or []
+                      prim = [e for e in emails if e.get('primary') and e.get('verified')]
+                      if prim:
+                          email = prim[0].get('email') or email
+                  except Exception:
+                      pass
+                  if email.endswith('@users.noreply.github.com'):
+                      email = ''
+                  ident = {'login': me.get('login', ''), 'name': me.get('name') or '', 'email': email}
+                  if not ident['login']:
+                      raise ValueError('no login in /user response')
+                  self.set_secure_cookie(_FORM_ID_COOKIE, _gh_json.dumps(ident), expires_days=1,
+                                         path=path, httponly=True, secure=self.request.protocol == 'https')
+                  self.log.info(f"[access-request] form sign-in as {ident['login']}")
+              except Exception as e:
+                  self.log.error(f'[access-request] form sign-in failed: {e}')
+              self.redirect(nxt)
+
+      class AccessRequestGitHubForgetHandler(BaseHandler):
+          # "Not you? Sign out" for a form sign-in
+          def get(self):
+              self.clear_cookie(_FORM_ID_COOKIE, path=_form_cookie_path(self))
+              self.redirect(_form_safe_next(self, self.get_query_argument('next', '')))
+
+
       c.JupyterHub.extra_handlers = [
           (r'/status',          StatusPageHandler),
           (r'/status/',         StatusPageHandler),
           (r'/request',         RequestPageHandler),
           (r'/request/',        RequestPageHandler),
           (r'/request-access/check', AccessRequestCheckHandler),
+          (r'/request-access/github', AccessRequestGitHubLoginHandler),
+          (r'/request-access/github/callback', AccessRequestGitHubCallbackHandler),
+          (r'/request-access/github/forget', AccessRequestGitHubForgetHandler),
           (r'/request-access',  AccessRequestHandler),
           (r'/request-access/', AccessRequestHandler),
       ]

@@ -159,9 +159,14 @@
         <div class="alert-signin">
           <a class="btn btn-sm btn-primary" href="{{ login_url }}">Sign in with GitHub</a>
           <div style="margin-top:8px">
+            {% if form_oauth %}
+            <strong>Recommended.</strong> Signing in fills in your details from GitHub and
+            confirms the request is from you. It works with any GitHub account.
+            {% else %}
             <strong>Recommended</strong> if you're already in the Queen's School of Computing
             GitHub organization: it fills in your details and confirms the request is from you.
             New to Lobot? Fill in the form below.
+            {% endif %}
           </div>
         </div>
         {% endif %}
@@ -181,7 +186,7 @@
           <div id="gh-check" class="gh-check" aria-live="polite"></div>
           <div class="form-text text-muted">
             You're signed in as <strong>{{ signed_in_as }}</strong>, so this request is for that account.
-            <span style="white-space:nowrap">Not you? <a href="{{ base_url }}logout">Sign out</a>.</span>
+            <span style="white-space:nowrap">Not you? <a href="{{ signout_url or (base_url ~ 'logout') }}">Sign out</a>.</span>
           </div>
           {% else %}
           <input type="text" class="form-control" id="github_username" name="github_username"
