@@ -136,7 +136,8 @@
         {% if signed_in_as %}
         <div class="alert-notice" style="margin:0 0 20px">
           {% if existing_user %}
-          You currently have access to <strong>{{ current_lab_display }}</strong>.
+          You currently have access to:
+          <strong style="display:block;margin-top:4px">{{ current_lab_display }}</strong>
           {% else %}
           You aren't set up as a Lobot user yet. Please fill in your details to register.
           {% endif %}
