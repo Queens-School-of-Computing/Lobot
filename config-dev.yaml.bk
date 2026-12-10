@@ -12,3 +12,13 @@ hub:
     LOBOT_ANNOUNCEMENT_URL: "https://raw.githubusercontent.com/Queens-School-of-Computing/Lobot/main/announcement.yaml"
     LOBOT_GROUP_ROLES_URL: "https://raw.githubusercontent.com/Queens-School-of-Computing/Lobot/main/group-roles.yaml"
     LOBOT_ANNOUNCEMENT_KEY: "announcement_dev"
+    # Fine-grained GitHub token (org-owned, read-only "Members") for the
+    # access-request form's org-membership / pending-invite check. Created by
+    # hand: kubectl create secret generic lobot-github-token -n jhub --from-literal=token=...
+    # optional: the hub still starts without it (the check then only verifies the username exists).
+    LOBOT_GITHUB_TOKEN:
+      valueFrom:
+        secretKeyRef:
+          name: lobot-github-token
+          key: token
+          optional: true

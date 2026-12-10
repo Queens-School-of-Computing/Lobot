@@ -301,6 +301,132 @@ hub:
       def _lab_options(supervisors):
           return [(k, v['display']) for k, v in supervisors.items() if k != 'devlab']
 
+      def _locked_lab(handler, lab_options):
+          # ?lab=<key> on /hub/request-access pins the form to one resource
+          # group (shareable registration link). Returns (key, display) for a
+          # known key, None when absent, or ('', '') for an unknown key.
+          key = handler.get_query_argument('lab', '').strip().lower()
+          if not key:
+              return None
+          for k, display in lab_options:
+              if k == key:
+                  return (k, display)
+          return ('', '')
+
+      # --- GitHub username check for /hub/request-access ---
+      # Username lookups work without a token (60/hour per IP). Org membership
+      # and pending invitations need LOBOT_GITHUB_TOKEN: a fine-grained token
+      # owned by the org with read-only "Members" permission, from the
+      # Kubernetes Secret lobot-github-token (see hub.extraEnv). Without it,
+      # org_member / invite_pending come back None (unknown).
+      import json as _gh_json, time as _gh_time, re as _gh_re, urllib.error as _gh_urlerr
+      _GH_ORG = os.environ.get('LOBOT_GITHUB_ORG', 'Queens-School-of-Computing')
+      _GH_NAME_RE = _gh_re.compile(r'^[A-Za-z0-9][A-Za-z0-9-]{0,38}$')
+      _GH_CACHE = {}          # lowercased name -> (time, result)
+      _GH_CACHE_TTL = 600
+      _GH_INVITES = [0, None] # (time, set of lowercased logins) for pending invites
+      _GH_INVITES_TTL = 120
+
+      def _gh_normalize(name):
+          # Accept "@name" or a pasted profile URL as well as a bare name
+          name = (name or '').strip()
+          name = _gh_re.sub(r'^(?:https?://)?(?:www\.)?github\.com/', '', name, flags=_gh_re.I)
+          return name.strip('/').lstrip('@').strip()
+
+      def _gh_api(path):
+          req = urllib.request.Request('https://api.github.com' + path, headers={
+              'Accept': 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+              'User-Agent': 'lobot-hub-access-request',
+          })
+          token = os.environ.get('LOBOT_GITHUB_TOKEN', '').strip()
+          if token:
+              req.add_header('Authorization', f'Bearer {token}')
+          try:
+              with urllib.request.urlopen(req, timeout=5) as r:
+                  body = r.read()
+                  return r.status, (_gh_json.loads(body) if body else None)
+          except _gh_urlerr.HTTPError as e:
+              return e.code, None
+
+      def _gh_pending_invites():
+          # Lowercased logins with a pending invitation to _GH_ORG, or None if unknown
+          now = _gh_time.time()
+          if _GH_INVITES[1] is not None and now - _GH_INVITES[0] < _GH_INVITES_TTL:
+              return _GH_INVITES[1]
+          if not os.environ.get('LOBOT_GITHUB_TOKEN', '').strip():
+              return None
+          logins = set()
+          for page in range(1, 11):
+              status, data = _gh_api(f'/orgs/{_GH_ORG}/invitations?per_page=100&page={page}')
+              if status != 200 or not isinstance(data, list):
+                  return None
+              logins.update((i.get('login') or '').lower() for i in data if i.get('login'))
+              if len(data) < 100:
+                  break
+          _GH_INVITES[0], _GH_INVITES[1] = now, logins
+          return logins
+
+      def _gh_check(raw_name):
+          """Look up a GitHub username. Returns a dict:
+          name (normalized input), valid_format, exists (True/False/None = couldn't check),
+          login (GitHub's spelling), type ('User'/'Organization'), display_name, created_at,
+          org_member and invite_pending (True/False/None = unknown)."""
+          name = _gh_normalize(raw_name)
+          res = {'name': name, 'valid_format': bool(_GH_NAME_RE.match(name)), 'exists': None,
+                 'login': '', 'type': '', 'display_name': '', 'created_at': '',
+                 'org': _GH_ORG, 'org_member': None, 'invite_pending': None}
+          if not res['valid_format']:
+              res['exists'] = False
+              return res
+          key = name.lower()
+          hit = _GH_CACHE.get(key)
+          if hit and _gh_time.time() - hit[0] < _GH_CACHE_TTL:
+              return dict(hit[1])
+          try:
+              status, data = _gh_api(f'/users/{name}')
+              if status == 404:
+                  res['exists'] = False
+              elif status == 200 and data:
+                  res.update(exists=True, login=data.get('login', name), type=data.get('type', ''),
+                             display_name=data.get('name') or '', created_at=data.get('created_at') or '')
+                  if res['type'] == 'User' and os.environ.get('LOBOT_GITHUB_TOKEN', '').strip():
+                      mstatus, _ = _gh_api(f'/orgs/{_GH_ORG}/members/{res["login"]}')
+                      res['org_member'] = True if mstatus == 204 else False if mstatus == 404 else None
+                      invites = _gh_pending_invites()
+                      if invites is not None:
+                          res['invite_pending'] = res['login'].lower() in invites
+              # anything else (rate limit, 5xx): exists stays None
+          except Exception as e:
+              print(f'[access-request] GitHub lookup failed for {name!r}: {e}')
+              return res  # don't cache failures
+          if res['exists'] is not None:
+              _GH_CACHE[key] = (_gh_time.time(), dict(res))
+          return res
+
+      def _gh_summary(gh):
+          # One line for the request email
+          if gh['exists'] is None:
+              return 'could not verify (GitHub lookup failed)'
+          if not gh['exists']:
+              return 'no such GitHub account'
+          parts = ['account exists']
+          if gh['display_name']:
+              parts.append(f"name on GitHub: {gh['display_name']}")
+          if gh['created_at']:
+              parts.append(f"created {gh['created_at'][:10]}")
+          if gh['org_member'] is True:
+              parts.append(f"ALREADY a member of {gh['org']}")
+          elif gh['invite_pending'] is True:
+              parts.append(f"invitation to {gh['org']} PENDING (not accepted yet)")
+          elif gh['org_member'] is False:
+              parts.append(f"not a member of {gh['org']}")
+          else:
+              parts.append('org membership unknown (no token)')
+          return '; '.join(parts)
+
+      _GH_RATE = {}   # ip -> list of request times, for /request-access/check
+
       def _email_html(tag_label, rows_html, message_html, supervisor_note_html=''):
           return (
               '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
@@ -480,6 +606,30 @@ hub:
                   self.finish(await _render(error='Failed to send your request. Please email help@cs.queensu.ca directly.'))
 
 
+      class AccessRequestCheckHandler(BaseHandler):
+          # Live username check for the access-request form. Public, so rate
+          # limited per IP; results are cached in _gh_check.
+          def get(self):
+              ip = self.request.remote_ip or '?'
+              now = _gh_time.time()
+              recent = [t for t in _GH_RATE.get(ip, []) if now - t < 60]
+              if len(recent) >= 20:
+                  self.set_status(429)
+                  self.set_header('Content-Type', 'application/json')
+                  self.finish(_gh_json.dumps({'error': 'rate_limited'}))
+                  return
+              recent.append(now)
+              _GH_RATE[ip] = recent
+              if len(_GH_RATE) > 5000:
+                  _GH_RATE.clear()
+              gh = _gh_check(self.get_query_argument('u', '')[:100])
+              self.set_header('Content-Type', 'application/json')
+              self.set_header('Cache-Control', 'no-store')
+              self.finish(_gh_json.dumps({k: gh[k] for k in (
+                  'name', 'valid_format', 'exists', 'login', 'type', 'display_name',
+                  'org', 'org_member', 'invite_pending')}))
+
+
       class AccessRequestHandler(BaseHandler):
           async def get(self):
               supervisors = {}
@@ -490,9 +640,11 @@ hub:
               user = self.current_user
               github_username = user.name.strip().lower() if user else ''
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
+              lab_options = _lab_options(supervisors)
               html = await self.render_template('access-request.html',
-                  lab_options=_lab_options(supervisors), submitted=False, error=None,
-                  xsrf_token=xsrf, github_username=github_username)
+                  lab_options=lab_options, submitted=False, error=None,
+                  xsrf_token=xsrf, github_username=github_username,
+                  locked_lab=_locked_lab(self, lab_options))
               self.finish(html)
 
           async def post(self):
@@ -510,6 +662,8 @@ hub:
               lab_key         = self.get_body_argument('lab_key', '').strip()
               message         = self.get_body_argument('message', '').strip()
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
+              lab_options = _lab_options(supervisors)
+              locked_lab  = _locked_lab(self, lab_options)
 
               if honeypot:
                   ip = self.request.remote_ip
@@ -530,18 +684,51 @@ hub:
                   except Exception as e:
                       self.log.error(f'[access-request] Failed to send honeypot email: {e}')
                   self.finish(await self.render_template('access-request.html',
-                      lab_options=_lab_options(supervisors), submitted=True, error=None,
-                      xsrf_token=xsrf, github_username=github_username))
+                      lab_options=lab_options, submitted=True, error=None,
+                      xsrf_token=xsrf, github_username=github_username,
+                      locked_lab=locked_lab))
                   return
 
-              async def _render(submitted=False, error=None):
+              async def _render(submitted=False, error=None, notice=None):
                   return await self.render_template('access-request.html',
-                      lab_options=_lab_options(supervisors), submitted=submitted, error=error,
-                      xsrf_token=xsrf, github_username=github_username)
+                      lab_options=lab_options, submitted=submitted, error=error,
+                      xsrf_token=xsrf, github_username=github_username,
+                      locked_lab=locked_lab, notice=notice)
 
               if not full_name or not github_username or not reply_email or not lab_key:
                   self.finish(await _render(error='Please fill in all required fields.'))
                   return
+
+              # A locked link (?lab=<key>) only accepts its own resource group
+              if locked_lab and locked_lab[0] and lab_key != locked_lab[0]:
+                  self.log.warning(f'[access-request] {github_username} submitted lab_key={lab_key!r} on a link locked to {locked_lab[0]!r}')
+                  self.finish(await _render(error='This request link is for a specific resource group; it cannot be changed.'))
+                  return
+
+              # GitHub check: block names that don't exist or are organizations;
+              # flag org membership / pending invitations for the reviewer.
+              gh = _gh_check(github_username)
+              if gh['exists'] is False:
+                  self.finish(await _render(error=(
+                      f'GitHub has no account named "{gh["name"]}". Check the spelling: it is the name '
+                      'in github.com/<name>, not your email address. If you don\'t have a GitHub '
+                      'account yet, create one at github.com/signup first.')))
+                  return
+              if gh['type'] == 'Organization':
+                  self.finish(await _render(error=(
+                      f'"{gh["login"]}" is a GitHub organization, not a personal account. '
+                      'Please enter your own GitHub username.')))
+                  return
+              if gh['login']:
+                  github_username = gh['login']
+              notice = None
+              if gh['org_member'] is True:
+                  notice = ('Your GitHub account is already a member of the Queen\'s School of Computing '
+                            'GitHub organization, so this request will be treated as a resource group change.')
+              elif gh['invite_pending'] is True:
+                  notice = ('You already have a pending invitation to the Queen\'s School of Computing GitHub '
+                            f'organization. Please accept it at https://github.com/orgs/{gh["org"]}/invitation '
+                            '(or from the invitation email) so you can sign in.')
 
               lab_info         = supervisors.get(lab_key, {}) or {}
               lab_display      = lab_info.get('display', lab_key)
@@ -561,6 +748,7 @@ hub:
                       + _td('NetID', esc_netid)
                       + _td('Reply to', f'<a href="mailto:{esc_email}" style="color:#1a56db">{esc_email}</a>')
                       + _td('Requested lab', esc_lab)
+                      + _td('GitHub check', _html.escape(_gh_summary(gh)))
                   )
                   body_html = _email_html('Access Request', rows, esc_msg,
                                           _supervisor_note_html(supervisor_name, supervisor_email))
@@ -587,12 +775,21 @@ hub:
                       'supervisor_name': supervisor_name,
                       'supervisor_email': supervisor_email,
                       'message': message,
+                      'github_check': {
+                          'exists': gh['exists'],
+                          'account_type': gh['type'],
+                          'display_name': gh['display_name'],
+                          'created_at': gh['created_at'],
+                          'org': gh['org'],
+                          'org_member': gh['org_member'],
+                          'invite_pending': gh['invite_pending'],
+                      },
                   }, indent=2)
 
                   _send_email(f'[Lobot Access Request] {github_username} - {lab_display}',
                               body_html, reply_email, supervisor_email,
                               json_attachment=payload_json)
-                  self.finish(await _render(submitted=True))
+                  self.finish(await _render(submitted=True, notice=notice))
               except Exception as e:
                   self.log.error(f'[access-request] Failed to send email: {e}')
                   self.finish(await _render(error='Failed to send your request. Please email help@cs.queensu.ca directly.'))
@@ -603,6 +800,7 @@ hub:
           (r'/status/',         StatusPageHandler),
           (r'/request',         RequestPageHandler),
           (r'/request/',        RequestPageHandler),
+          (r'/request-access/check', AccessRequestCheckHandler),
           (r'/request-access',  AccessRequestHandler),
           (r'/request-access/', AccessRequestHandler),
       ]

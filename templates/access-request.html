@@ -68,6 +68,27 @@
       border-color: #6e1c24;
       color: #f7a9af;
     }
+    .gh-check { font-size: 14px; margin-top: 6px; min-height: 1.4em; }
+    .gh-check.ok   { color: #0a6640; }
+    .gh-check.bad  { color: #b02a37; }
+    .gh-check.info { color: #055160; }
+    [data-bs-theme="dark"] .gh-check.ok   { color: #75d8a4; }
+    [data-bs-theme="dark"] .gh-check.bad  { color: #f7a9af; }
+    [data-bs-theme="dark"] .gh-check.info { color: #6edff6; }
+
+    .alert-notice {
+      background: #fff3cd;
+      border: 1px solid #ffe69c;
+      border-radius: 6px;
+      padding: 12px 16px;
+      color: #664d03;
+      margin-top: 16px;
+    }
+    [data-bs-theme="dark"] .alert-notice {
+      background: #332701;
+      border-color: #997404;
+      color: #ffda6a;
+    }
   </style>
 {% endblock stylesheet %}
 
@@ -84,6 +105,9 @@
       <div class="alert-success">
         <strong>Request sent.</strong> We'll follow up at the email address you provided.
       </div>
+      {% if notice %}
+      <div class="alert-notice">{{ notice }}</div>
+      {% endif %}
     {% else %}
       {% if error %}
         <div class="alert-danger">{{ error }}</div>
@@ -112,14 +136,15 @@
           <label for="github_username" class="form-label">GitHub username <span class="text-danger">*</span></label>
           <input type="text" class="form-control" id="github_username" name="github_username"
                  value="{{ github_username }}" placeholder="your-github-username" required>
+          <div id="gh-check" class="gh-check" aria-live="polite"></div>
           <div class="form-text text-muted">Your username on github.com (e.g. github.com/<strong>your-username</strong>).</div>
         </div>
 
         <div class="mb-3">
-          <label for="net_id" class="form-label">NetID <span class="text-danger">*</span></label>
+          <label for="net_id" class="form-label">NetID</label>
           <input type="text" class="form-control" id="net_id" name="net_id"
                  placeholder="abc123">
-          <div class="form-text text-muted">Your Queen's University NetID (e.g. <strong>abc123</strong>). Required for Queen's users.</div>
+          <div class="form-text text-muted">Optional.Your Queen's University NetID (e.g. <strong>abc123</strong>), required if you have one.</div>
         </div>
 
         <div class="mb-3">
@@ -128,7 +153,23 @@
                  placeholder="you@queensu.ca" required>
         </div>
 
+        {% if locked_lab and locked_lab[0] %}
         <div class="mb-3">
+          <label class="form-label">Resource group</label>
+          <input type="hidden" name="lab_key" value="{{ locked_lab[0] }}">
+          <div class="form-control-plaintext fw-semibold">{{ locked_lab[1] }}</div>
+          <div class="form-text text-muted">
+            This request link is for this resource group only.
+          </div>
+        </div>
+        {% else %}
+        <div class="mb-3">
+          {% if locked_lab %}
+          <div class="alert-danger">
+            The resource group in this link wasn't recognised. Please choose one below,
+            or check the link with whoever sent it.
+          </div>
+          {% endif %}
           <label for="lab_key" class="form-label">Resource group <span class="text-danger">*</span></label>
           <select class="form-select" id="lab_key" name="lab_key" required>
             <option value="" disabled selected>Select a resource group&hellip;</option>
@@ -142,6 +183,7 @@
             Selecting a resource group of a lab will automatically send an email to the lab supervisor.
           </div>
         </div>
+        {% endif %}
 
         <div class="mb-4">
           <label for="message" class="form-label">Reason for access <span class="text-danger">*</span></label>
@@ -156,3 +198,49 @@
   </div>
 </div>
 {% endblock main %}
+
+{% block script %}
+  {{ super() }}
+  <script type="text/javascript">
+    // Live GitHub username check. Advisory only: the server checks again on submit.
+    (function() {
+      var input = document.getElementById("github_username");
+      var out = document.getElementById("gh-check");
+      if (!input || !out) return;
+      var checkUrl = "{{ base_url }}request-access/check";
+      var timer = null, last = null;
+
+      function show(cls, text) { out.className = "gh-check " + cls; out.textContent = text; }
+
+      function check() {
+        var name = input.value.trim();
+        if (name === last) return;
+        last = name;
+        if (!name) { show("", ""); return; }
+        show("info", "Checking GitHub\u2026");
+        fetch(checkUrl + "?u=" + encodeURIComponent(name), {credentials: "same-origin"})
+          .then(function(r) { return r.ok ? r.json() : null; })
+          .then(function(d) {
+            if (input.value.trim() !== name) return;  // typed since
+            if (!d || d.exists === null || d.exists === undefined) { show("", ""); return; }
+            if (!d.valid_format) { show("bad", "\u2717 That doesn't look like a GitHub username (letters, numbers and hyphens only)."); return; }
+            if (!d.exists) { show("bad", "\u2717 No GitHub account named \u201c" + d.name + "\u201d. Check the spelling: it's the name in github.com/<name>, not your email."); return; }
+            if (d.type === "Organization") { show("bad", "\u2717 \u201c" + d.login + "\u201d is a GitHub organization, not a personal account."); return; }
+            var msg = "\u2713 Found " + d.login + (d.display_name ? " (" + d.display_name + ")" : "") + ".";
+            if (d.org_member === true) {
+              show("info", msg + " This account is already in the Queen's School of Computing GitHub organization; your request will be treated as a resource group change.");
+            } else if (d.invite_pending === true) {
+              show("info", msg + " You have a pending invitation to the organization: accept it at github.com/orgs/" + d.org + "/invitation.");
+            } else {
+              show("ok", msg);
+            }
+          })
+          .catch(function() { show("", ""); });
+      }
+
+      input.addEventListener("input", function() { clearTimeout(timer); timer = setTimeout(check, 700); });
+      input.addEventListener("blur", function() { clearTimeout(timer); check(); });
+      if (input.value.trim()) check();
+    })();
+  </script>
+{% endblock script %}
