@@ -322,6 +322,30 @@ hub:
           base = handler.settings.get('login_url') or (handler.hub.base_url + 'login')
           return (user.name if user else ''), url_concat(base, {'next': handler.request.uri})
 
+      def _signed_in_context(runtime, signed_in_as):
+          # For a signed-in user: are they an existing Lobot user (listed in
+          # runtime_setting.yaml nodeaccess, which the SharePoint sync builds),
+          # which group they're in, and what GitHub gives us to prefill.
+          # Existing users may leave name / NetID / email blank = keep on file.
+          ctx = {'existing_user': False, 'current_lab': '', 'current_lab_display': '',
+                 'gh_name': '', 'gh_email': ''}
+          if not signed_in_as:
+              return ctx
+          me = signed_in_as.strip().lower()
+          for lab, users in (runtime.get('nodeaccess') or {}).items():
+              if me in [str(u).strip().lower() for u in (users or [])]:
+                  ctx['existing_user'] = True
+                  ctx['current_lab'] = lab
+                  ctx['current_lab_display'] = ((runtime.get('supervisors') or {}).get(lab) or {}).get('display', lab)
+                  break
+          try:
+              gh = _gh_check(signed_in_as)
+              ctx['gh_name'] = gh.get('display_name') or ''
+              ctx['gh_email'] = gh.get('public_email') or ''
+          except Exception:
+              pass
+          return ctx
+
       # --- GitHub username check for /hub/request-access ---
       # Username lookups work without a token (60/hour per IP). Org membership
       # and pending invitations need LOBOT_GITHUB_TOKEN: a fine-grained token
@@ -383,7 +407,7 @@ hub:
           org_member and invite_pending (True/False/None = unknown)."""
           name = _gh_normalize(raw_name)
           res = {'name': name, 'valid_format': bool(_GH_NAME_RE.match(name)), 'exists': None,
-                 'login': '', 'type': '', 'display_name': '', 'created_at': '',
+                 'login': '', 'type': '', 'display_name': '', 'created_at': '', 'public_email': '',
                  'org': _GH_ORG, 'org_member': None, 'invite_pending': None}
           if not res['valid_format']:
               res['exists'] = False
@@ -398,7 +422,8 @@ hub:
                   res['exists'] = False
               elif status == 200 and data:
                   res.update(exists=True, login=data.get('login', name), type=data.get('type', ''),
-                             display_name=data.get('name') or '', created_at=data.get('created_at') or '')
+                             display_name=data.get('name') or '', created_at=data.get('created_at') or '',
+                             public_email=data.get('email') or '')
                   if res['type'] == 'User' and os.environ.get('LOBOT_GITHUB_TOKEN', '').strip():
                       mstatus, _ = _gh_api(f'/orgs/{_GH_ORG}/members/{res["login"]}')
                       res['org_member'] = True if mstatus == 204 else False if mstatus == 404 else None
@@ -484,7 +509,8 @@ hub:
           msg['Subject']  = subject
           msg['From']     = 'lobot@cs.queensu.ca'
           msg['To']       = to
-          msg['Reply-To'] = reply_email
+          if reply_email:
+              msg['Reply-To'] = reply_email
           if supervisor_email:
               msg['Cc'] = supervisor_email
               recipients.append(supervisor_email)
@@ -641,29 +667,32 @@ hub:
 
       class AccessRequestHandler(BaseHandler):
           async def get(self):
-              supervisors = {}
+              runtime = {}
               try:
-                  supervisors = _fetch_runtime().get('supervisors', {})
+                  runtime = _fetch_runtime()
               except Exception:
                   pass
+              supervisors = runtime.get('supervisors', {}) or {}
               signed_in_as, login_url = _request_identity(self)
-              github_username = signed_in_as
+              ctx = _signed_in_context(runtime, signed_in_as)
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
               lab_options = _lab_options(supervisors)
               html = await self.render_template('access-request.html',
                   lab_options=lab_options, submitted=False, error=None,
-                  xsrf_token=xsrf, github_username=github_username,
+                  xsrf_token=xsrf, github_username=signed_in_as,
                   locked_lab=_locked_lab(self, lab_options),
-                  signed_in_as=signed_in_as, login_url=login_url)
+                  signed_in_as=signed_in_as, login_url=login_url,
+                  form_name=ctx['gh_name'], form_email=ctx['gh_email'], form_netid='', **ctx)
               self.finish(html)
 
           async def post(self):
               self.check_xsrf_cookie()
-              supervisors = {}
+              runtime = {}
               try:
-                  supervisors = _fetch_runtime().get('supervisors', {})
+                  runtime = _fetch_runtime()
               except Exception:
                   pass
+              supervisors = runtime.get('supervisors', {}) or {}
               honeypot        = self.get_body_argument('website', '').strip()
               full_name       = self.get_body_argument('full_name', '').strip()
               github_username = self.get_body_argument('github_username', '').strip()
@@ -675,6 +704,8 @@ hub:
               lab_options = _lab_options(supervisors)
               locked_lab  = _locked_lab(self, lab_options)
               signed_in_as, login_url = _request_identity(self)
+              ctx = _signed_in_context(runtime, signed_in_as)
+              existing_user = ctx['existing_user']
               if signed_in_as:
                   # Signed in: the request is always for the signed-in account,
                   # whatever the (read-only) field was edited to.
@@ -701,18 +732,22 @@ hub:
                   self.finish(await self.render_template('access-request.html',
                       lab_options=lab_options, submitted=True, error=None,
                       xsrf_token=xsrf, github_username=github_username,
-                      locked_lab=locked_lab, signed_in_as=signed_in_as, login_url=login_url))
+                      locked_lab=locked_lab, signed_in_as=signed_in_as, login_url=login_url, **ctx))
                   return
 
               async def _render(submitted=False, error=None, notice=None, sign_in_needed=False):
+                  # On an error, give back what they typed
                   return await self.render_template('access-request.html',
                       lab_options=lab_options, submitted=submitted, error=error,
                       xsrf_token=xsrf, github_username=github_username,
                       locked_lab=locked_lab, notice=notice,
                       signed_in_as=signed_in_as, login_url=login_url,
-                      sign_in_needed=sign_in_needed)
+                      sign_in_needed=sign_in_needed,
+                      form_name=full_name, form_email=reply_email, form_netid=net_id, **ctx)
 
-              if not full_name or not github_username or not reply_email or not lab_key:
+              # Existing users (signed in and in runtime_setting) may leave name
+              # and email blank: the flow keeps what's on file.
+              if not github_username or not lab_key or (not existing_user and (not full_name or not reply_email)):
                   self.finish(await _render(error='Please fill in all required fields.'))
                   return
 
@@ -772,17 +807,23 @@ hub:
               supervisor_email = lab_info.get('supervisor_email', '')
 
               try:
-                  esc_name  = _html.escape(full_name)
+                  _kept = '<em style="color:#6c757d">not given &mdash; keep what&rsquo;s on file</em>'
+                  esc_name  = _html.escape(full_name) if full_name else _kept
                   esc_user  = _html.escape(github_username)
-                  esc_netid = _html.escape(net_id) if net_id else '<em style="color:#6c757d">not provided</em>'
+                  esc_netid = (_html.escape(net_id) if net_id
+                               else _kept if existing_user else '<em style="color:#6c757d">not provided</em>')
                   esc_email = _html.escape(reply_email)
+                  reply_html = (f'<a href="mailto:{esc_email}" style="color:#1a56db">{esc_email}</a>'
+                                if reply_email else _kept)
                   esc_lab   = _html.escape(lab_display)
                   esc_msg   = _html.escape(message)
                   rows = (
                       _td('Name', esc_name)
                       + _td('GitHub username', esc_user)
                       + _td('NetID', esc_netid)
-                      + _td('Reply to', f'<a href="mailto:{esc_email}" style="color:#1a56db">{esc_email}</a>')
+                      + _td('Reply to', reply_html)
+                      + _td('Current lab', _html.escape(ctx['current_lab_display']) if existing_user
+                            else '<em style="color:#6c757d">none &mdash; new or re-registering user</em>')
                       + _td('Requested lab', esc_lab)
                       + _td('GitHub check', _html.escape(_gh_summary(gh)))
                       + _td('Verified', 'yes &mdash; signed in as this GitHub account' if verified
@@ -798,7 +839,7 @@ hub:
                   from datetime import datetime as _dtm, timezone as _tz
                   # first/last split matches the SharePoint list's separate
                   # name columns: last word = last name, rest = first name(s)
-                  _name_parts = full_name.rsplit(None, 1)
+                  _name_parts = full_name.rsplit(None, 1) or ['']
                   payload_json = _json.dumps({
                       'kind': 'lobot-access-request',
                       'submitted_at': _dtm.now(_tz.utc).isoformat(timespec='seconds'),
@@ -814,6 +855,8 @@ hub:
                       'supervisor_email': supervisor_email,
                       'message': message,
                       'verified': verified,
+                      'existing_user': existing_user,
+                      'current_lab': ctx['current_lab'],
                       'github_check': {
                           'exists': gh['exists'],
                           'account_type': gh['type'],

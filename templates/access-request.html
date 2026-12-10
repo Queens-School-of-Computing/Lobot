@@ -132,10 +132,24 @@
           <input type="text" id="website" name="website" tabindex="-1" autocomplete="off">
         </div>
 
+        {% set keep_ok = signed_in_as and existing_user %}
+        {% if signed_in_as %}
+        <div class="alert-notice" style="margin:0 0 20px">
+          {% if existing_user %}
+          You currently have access to <strong>{{ current_lab_display }}</strong>.
+          To change your details, fill them in below; leave a field blank to keep what we have on file.
+          {% else %}
+          You're signed in, but you aren't set up as a Lobot user (or no longer are).
+          Please fill in your details below to register.
+          {% endif %}
+        </div>
+        {% endif %}
+
         <div class="mb-3">
-          <label for="full_name" class="form-label">Full name <span class="text-danger">*</span></label>
+          <label for="full_name" class="form-label">Full name{% if not keep_ok %} <span class="text-danger">*</span>{% endif %}</label>
           <input type="text" class="form-control" id="full_name" name="full_name"
-                 placeholder="Jane Smith" required>
+                 value="{{ form_name or '' }}" placeholder="Jane Smith"{% if not keep_ok %} required{% endif %}>
+          {% if keep_ok %}<div class="form-text text-muted">Leave blank to keep what's on file.</div>{% endif %}
         </div>
 
         <div class="mb-3">
@@ -146,7 +160,7 @@
           <div id="gh-check" class="gh-check" aria-live="polite"></div>
           <div class="form-text text-muted">
             You're signed in as <strong>{{ signed_in_as }}</strong>, so this request is for that account.
-            Not you? <a href="{{ base_url }}logout">Sign out</a>.
+            <span style="white-space:nowrap">Not you? <a href="{{ base_url }}logout">Sign out</a>.</span>
           </div>
           {% else %}
           <input type="text" class="form-control" id="github_username" name="github_username"
@@ -163,14 +177,18 @@
         <div class="mb-3">
           <label for="net_id" class="form-label">NetID</label>
           <input type="text" class="form-control" id="net_id" name="net_id"
-                 placeholder="abc123">
-          <div class="form-text text-muted">Optional.Your Queen's University NetID (e.g. <strong>abc123</strong>), required if you have one.</div>
+                 value="{{ form_netid or '' }}" placeholder="abc123">
+          <div class="form-text text-muted">
+            Your Queen's University NetID (e.g. <strong>abc123</strong>). Please include it if you have one.
+            {% if keep_ok %}Leave blank to keep what's on file.{% endif %}
+          </div>
         </div>
 
         <div class="mb-3">
-          <label for="reply_email" class="form-label">Email address <span class="text-danger">*</span></label>
+          <label for="reply_email" class="form-label">Email address{% if not keep_ok %} <span class="text-danger">*</span>{% endif %}</label>
           <input type="email" class="form-control" id="reply_email" name="reply_email"
-                 placeholder="you@queensu.ca" required>
+                 value="{{ form_email or '' }}" placeholder="you@queensu.ca"{% if not keep_ok %} required{% endif %}>
+          {% if keep_ok %}<div class="form-text text-muted">Leave blank to keep what's on file.</div>{% endif %}
         </div>
 
         {% if locked_lab and locked_lab[0] %}
