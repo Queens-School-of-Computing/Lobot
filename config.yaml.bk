@@ -313,6 +313,15 @@ hub:
                   return (k, display)
           return ('', '')
 
+      def _request_identity(handler):
+          # (signed_in_as, login_url) for the access-request form. Signing in
+          # goes through GitHub OAuth, so a signed-in name is a verified
+          # GitHub identity. Only org members can sign in (allowed_organizations).
+          from tornado.httputil import url_concat
+          user = handler.current_user
+          base = handler.settings.get('login_url') or (handler.hub.base_url + 'login')
+          return (user.name if user else ''), url_concat(base, {'next': handler.request.uri})
+
       # --- GitHub username check for /hub/request-access ---
       # Username lookups work without a token (60/hour per IP). Org membership
       # and pending invitations need LOBOT_GITHUB_TOKEN: a fine-grained token
@@ -637,14 +646,15 @@ hub:
                   supervisors = _fetch_runtime().get('supervisors', {})
               except Exception:
                   pass
-              user = self.current_user
-              github_username = user.name.strip().lower() if user else ''
+              signed_in_as, login_url = _request_identity(self)
+              github_username = signed_in_as
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
               lab_options = _lab_options(supervisors)
               html = await self.render_template('access-request.html',
                   lab_options=lab_options, submitted=False, error=None,
                   xsrf_token=xsrf, github_username=github_username,
-                  locked_lab=_locked_lab(self, lab_options))
+                  locked_lab=_locked_lab(self, lab_options),
+                  signed_in_as=signed_in_as, login_url=login_url)
               self.finish(html)
 
           async def post(self):
@@ -664,6 +674,11 @@ hub:
               xsrf = self.xsrf_token.decode('ascii') if isinstance(self.xsrf_token, bytes) else self.xsrf_token
               lab_options = _lab_options(supervisors)
               locked_lab  = _locked_lab(self, lab_options)
+              signed_in_as, login_url = _request_identity(self)
+              if signed_in_as:
+                  # Signed in: the request is always for the signed-in account,
+                  # whatever the (read-only) field was edited to.
+                  github_username = signed_in_as
 
               if honeypot:
                   ip = self.request.remote_ip
@@ -686,14 +701,16 @@ hub:
                   self.finish(await self.render_template('access-request.html',
                       lab_options=lab_options, submitted=True, error=None,
                       xsrf_token=xsrf, github_username=github_username,
-                      locked_lab=locked_lab))
+                      locked_lab=locked_lab, signed_in_as=signed_in_as, login_url=login_url))
                   return
 
-              async def _render(submitted=False, error=None, notice=None):
+              async def _render(submitted=False, error=None, notice=None, sign_in_needed=False):
                   return await self.render_template('access-request.html',
                       lab_options=lab_options, submitted=submitted, error=error,
                       xsrf_token=xsrf, github_username=github_username,
-                      locked_lab=locked_lab, notice=notice)
+                      locked_lab=locked_lab, notice=notice,
+                      signed_in_as=signed_in_as, login_url=login_url,
+                      sign_in_needed=sign_in_needed)
 
               if not full_name or not github_username or not reply_email or not lab_key:
                   self.finish(await _render(error='Please fill in all required fields.'))
@@ -721,6 +738,25 @@ hub:
                   return
               if gh['login']:
                   github_username = gh['login']
+
+              # Anyone already in the org (or invited to it) can sign in, so
+              # require it: stops someone else filing requests in their name.
+              if not signed_in_as and gh['org_member'] is True:
+                  self.log.info(f'[access-request] sign-in required: {github_username} is an org member')
+                  self.finish(await _render(sign_in_needed=True, error=(
+                      f'"{github_username}" already belongs to the Queen\'s School of Computing GitHub '
+                      'organization. To protect existing accounts, please sign in with that GitHub '
+                      'account first, then submit the form again.')))
+                  return
+              if not signed_in_as and gh['invite_pending'] is True:
+                  self.log.info(f'[access-request] sign-in required: {github_username} has a pending invite')
+                  self.finish(await _render(sign_in_needed=True, error=(
+                      f'"{github_username}" has a pending invitation to the Queen\'s School of Computing '
+                      f'GitHub organization. Please accept it first at https://github.com/orgs/{gh["org"]}/invitation '
+                      '(or from the invitation email), then sign in and submit the form again.')))
+                  return
+              # verified: the request came from that GitHub account, signed in
+              verified = bool(signed_in_as) and signed_in_as.lower() == github_username.lower()
               notice = None
               if gh['org_member'] is True:
                   notice = ('Your GitHub account is already a member of the Queen\'s School of Computing '
@@ -749,6 +785,8 @@ hub:
                       + _td('Reply to', f'<a href="mailto:{esc_email}" style="color:#1a56db">{esc_email}</a>')
                       + _td('Requested lab', esc_lab)
                       + _td('GitHub check', _html.escape(_gh_summary(gh)))
+                      + _td('Verified', 'yes &mdash; signed in as this GitHub account' if verified
+                            else '<strong style="color:#b02a37">no</strong> &mdash; not signed in; identity not confirmed')
                   )
                   body_html = _email_html('Access Request', rows, esc_msg,
                                           _supervisor_note_html(supervisor_name, supervisor_email))
@@ -775,6 +813,7 @@ hub:
                       'supervisor_name': supervisor_name,
                       'supervisor_email': supervisor_email,
                       'message': message,
+                      'verified': verified,
                       'github_check': {
                           'exists': gh['exists'],
                           'account_type': gh['type'],

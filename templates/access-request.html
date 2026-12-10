@@ -110,7 +110,13 @@
       {% endif %}
     {% else %}
       {% if error %}
-        <div class="alert-danger">{{ error }}</div>
+        <div class="alert-danger">{{ error }}
+          {% if sign_in_needed %}
+          <div style="margin-top:10px">
+            <a class="btn btn-sm btn-primary" href="{{ login_url }}">Sign in with GitHub</a>
+          </div>
+          {% endif %}
+        </div>
       {% endif %}
 
       {% if not lab_options %}
@@ -134,10 +140,24 @@
 
         <div class="mb-3">
           <label for="github_username" class="form-label">GitHub username <span class="text-danger">*</span></label>
+          {% if signed_in_as %}
+          <input type="text" class="form-control" id="github_username" name="github_username"
+                 value="{{ signed_in_as }}" readonly>
+          <div id="gh-check" class="gh-check" aria-live="polite"></div>
+          <div class="form-text text-muted">
+            You're signed in as <strong>{{ signed_in_as }}</strong>, so this request is for that account.
+            Not you? <a href="{{ base_url }}logout">Sign out</a>.
+          </div>
+          {% else %}
           <input type="text" class="form-control" id="github_username" name="github_username"
                  value="{{ github_username }}" placeholder="your-github-username" required>
           <div id="gh-check" class="gh-check" aria-live="polite"></div>
-          <div class="form-text text-muted">Your username on github.com (e.g. github.com/<strong>your-username</strong>).</div>
+          <div class="form-text text-muted">
+            Your username on github.com (e.g. github.com/<strong>your-username</strong>).
+            Already in the Queen's School of Computing GitHub organization?
+            <a href="{{ login_url }}">Sign in first</a>.
+          </div>
+          {% endif %}
         </div>
 
         <div class="mb-3">
@@ -208,9 +228,17 @@
       var out = document.getElementById("gh-check");
       if (!input || !out) return;
       var checkUrl = "{{ base_url }}request-access/check";
+      var signedIn = {{ 'true' if signed_in_as else 'false' }};
+      var loginUrl = {{ (login_url or '') | tojson }};
       var timer = null, last = null;
 
       function show(cls, text) { out.className = "gh-check " + cls; out.textContent = text; }
+      function showSignIn(text) {
+        show("bad", text + " ");
+        var a = document.createElement("a");
+        a.href = loginUrl; a.textContent = "Sign in with GitHub";
+        out.appendChild(a);
+      }
 
       function check() {
         var name = input.value.trim();
@@ -227,10 +255,12 @@
             if (!d.exists) { show("bad", "\u2717 No GitHub account named \u201c" + d.name + "\u201d. Check the spelling: it's the name in github.com/<name>, not your email."); return; }
             if (d.type === "Organization") { show("bad", "\u2717 \u201c" + d.login + "\u201d is a GitHub organization, not a personal account."); return; }
             var msg = "\u2713 Found " + d.login + (d.display_name ? " (" + d.display_name + ")" : "") + ".";
-            if (d.org_member === true) {
+            if (d.org_member === true && !signedIn) {
+              showSignIn(msg + " This account is already in the Queen's School of Computing GitHub organization, so you need to sign in as " + d.login + " to submit a request for it.");
+            } else if (d.org_member === true) {
               show("info", msg + " This account is already in the Queen's School of Computing GitHub organization; your request will be treated as a resource group change.");
             } else if (d.invite_pending === true) {
-              show("info", msg + " You have a pending invitation to the organization: accept it at github.com/orgs/" + d.org + "/invitation.");
+              show("bad", msg + " You have a pending invitation to the organization: accept it at github.com/orgs/" + d.org + "/invitation, then sign in and submit this form.");
             } else {
               show("ok", msg);
             }
