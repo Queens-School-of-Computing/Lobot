@@ -743,7 +743,8 @@ hub:
                       locked_lab=locked_lab, notice=notice,
                       signed_in_as=signed_in_as, login_url=login_url,
                       sign_in_needed=sign_in_needed,
-                      form_name=full_name, form_email=reply_email, form_netid=net_id, **ctx)
+                      form_name=full_name, form_email=reply_email, form_netid=net_id,
+                      form_lab=lab_key, **ctx)
 
               # Existing users (signed in and in runtime_setting) may leave name
               # and email blank: the flow keeps what's on file.

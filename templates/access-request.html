@@ -137,10 +137,8 @@
         <div class="alert-notice" style="margin:0 0 20px">
           {% if existing_user %}
           You currently have access to <strong>{{ current_lab_display }}</strong>.
-          To change your details, fill them in below; leave a field blank to keep what we have on file.
           {% else %}
-          You're signed in, but you aren't set up as a Lobot user (or no longer are).
-          Please fill in your details below to register.
+          You aren't set up as a Lobot user yet. Please fill in your details to register.
           {% endif %}
         </div>
         {% endif %}
@@ -148,7 +146,7 @@
         <div class="mb-3">
           <label for="full_name" class="form-label">Full name{% if not keep_ok %} <span class="text-danger">*</span>{% endif %}</label>
           <input type="text" class="form-control" id="full_name" name="full_name"
-                 value="{{ form_name or '' }}" placeholder="Jane Smith"{% if not keep_ok %} required{% endif %}>
+                 value="{{ form_name or '' }}"{% if not keep_ok %} placeholder="Jane Smith" required{% endif %}>
           {% if keep_ok %}<div class="form-text text-muted">Leave blank to keep what's on file.</div>{% endif %}
         </div>
 
@@ -177,17 +175,17 @@
         <div class="mb-3">
           <label for="net_id" class="form-label">NetID</label>
           <input type="text" class="form-control" id="net_id" name="net_id"
-                 value="{{ form_netid or '' }}" placeholder="abc123">
+                 value="{{ form_netid or '' }}">
           <div class="form-text text-muted">
-            Your Queen's University NetID (e.g. <strong>abc123</strong>). Please include it if you have one.
-            {% if keep_ok %}Leave blank to keep what's on file.{% endif %}
+            Your Queen's University NetID (e.g. <strong>abc123</strong>).
+            {% if keep_ok %}Leave blank to keep what's on file.{% else %}Please include it if you have one.{% endif %}
           </div>
         </div>
 
         <div class="mb-3">
           <label for="reply_email" class="form-label">Email address{% if not keep_ok %} <span class="text-danger">*</span>{% endif %}</label>
           <input type="email" class="form-control" id="reply_email" name="reply_email"
-                 value="{{ form_email or '' }}" placeholder="you@queensu.ca"{% if not keep_ok %} required{% endif %}>
+                 value="{{ form_email or '' }}"{% if not keep_ok %} placeholder="you@queensu.ca" required{% endif %}>
           {% if keep_ok %}<div class="form-text text-muted">Leave blank to keep what's on file.</div>{% endif %}
         </div>
 
@@ -209,15 +207,24 @@
           </div>
           {% endif %}
           <label for="lab_key" class="form-label">Resource group <span class="text-danger">*</span></label>
+          {# Pre-select: what they picked before an error, else their current group, else Lobot A16 #}
+          {% set option_keys = lab_options | map('first') | list %}
+          {% set pre_lab = form_lab if form_lab in option_keys
+                           else current_lab if (existing_user and current_lab in option_keys)
+                           else 'lobot_a16' %}
           <select class="form-select" id="lab_key" name="lab_key" required>
-            <option value="" disabled selected>Select a resource group&hellip;</option>
+            <option value="" disabled{% if pre_lab not in option_keys %} selected{% endif %}>Select a resource group&hellip;</option>
             {% for key, display in lab_options %}
-            <option value="{{ key }}"{% if key == 'lobot_a16' %} selected{% endif %}>{{ display }}</option>
+            <option value="{{ key }}"{% if key == pre_lab %} selected{% endif %}>{{ display }}</option>
             {% endfor %}
           </select>
           <div class="form-text text-muted">
-            Default access is <strong>Lobot A16</strong>, which provides access to NVIDIA A16 GPUs with 16GB of memory. 
-            If you need access to a different resource group, please select it here and provide justification in the message below. 
+            {% if keep_ok %}
+            Your current group is selected. To change it, choose another and explain why below.
+            {% else %}
+            Default access is <strong>Lobot A16</strong>, which provides access to NVIDIA A16 GPUs with 16GB of memory.
+            If you need access to a different resource group, please select it here and provide justification in the message below.
+            {% endif %}
             Selecting a resource group of a lab will automatically send an email to the lab supervisor.
           </div>
         </div>
@@ -226,7 +233,7 @@
         <div class="mb-4">
           <label for="message" class="form-label">Reason for access <span class="text-danger">*</span></label>
           <textarea class="form-control" id="message" name="message" rows="5"
-                    placeholder="Briefly describe  why you need Lobot access. Include course code or project details&hellip; " required></textarea>
+                    placeholder="Briefly describe why you need Lobot access. Include course code or project details&hellip; " required></textarea>
         </div>
 
         <button type="submit" class="btn btn-primary">Send request</button>
