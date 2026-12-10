@@ -514,7 +514,12 @@ hub:
           if supervisor_email:
               msg['Cc'] = supervisor_email
               recipients.append(supervisor_email)
-          msg.attach(MIMEText(body_html, 'html'))
+          # Quoted-printable keeps lines under 76 chars; a long 7bit line gets
+          # split by the relay with a stray "!" (sendmail's 990-char limit).
+          from email.charset import Charset, QP
+          _cs = Charset('utf-8')
+          _cs.body_encoding = QP
+          msg.attach(MIMEText(body_html, 'html', _cs))
           if json_attachment:
               from email.mime.application import MIMEApplication
               part = MIMEApplication(json_attachment.encode('utf-8'), _subtype='json')
