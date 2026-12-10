@@ -62,8 +62,8 @@ LAB_SUPERVISORS = {
     },
     'lobot_othack': {
         'display': 'Lobot Compute Resources for OT Hackathon',
-        'supervisor_name': '',
-        'supervisor_email': '',
+        'supervisor_name': 'Steven Ding',
+        'supervisor_email': 'steven.ding@queensu.ca',
     },
     'bamlab': {
         'display': 'BAMLab Compute Resources (A100 80G)',
