@@ -916,7 +916,7 @@ hub:
           ('digilab_a40',        'digilab_a40-socsharedstorage',        'Digilians Group Compute Resources (A16 16G and A40 48G)'),
           ('digilab_a5000',      'digilab_a5000-socsharedstorage',      'Digilians Group Compute Resources (A16 16G and A5000 24G)'),
           ('digilab_a5000a40',      'digilab_a5000a40-socsharedstorage',      'Digilians Group Compute Resources (A16 16G, A5000 24G, A40 48G)'),
-          ('lobot_cse2026',      'lobot_cse2026-socsharedstorage',      'Lobot Compute Resources for CSE2026'),
+          ('lobot_othack',       'lobot_othack-socsharedstorage',       'Lobot Compute Resources for OT Hackathon'),
         ]
         lab_ss = {lab: ss for lab, ss, _ in LAB_META}
         lab_ds = {lab: ds for lab, _, ds in LAB_META}

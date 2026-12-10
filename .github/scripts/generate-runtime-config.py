@@ -18,7 +18,7 @@ always_included_resources = json.loads(os.getenv('ALWAYS_INCLUDED_RESOURCES', '[
 # A user in nodeaccess[primary] is also permitted to spawn on any lab listed here.
 LAB_GROUPS = {
     'lobot_blackwell': ['lobot_blackwell', 'bamlab'],
-    'lobot_cse2026': ['digilab', 'lobot_a5000', 'lobot_a40'],
+    'lobot_othack': ['digilab', 'lobot_a5000'],
     'digilab_a40': ['digilab', 'lobot_a40'],
     'digilab_a5000': ['digilab', 'lobot_a5000'],
     'digilab_a5000a40': ['digilab', 'lobot_a5000', 'lobot_a40'],
@@ -60,8 +60,8 @@ LAB_SUPERVISORS = {
         'supervisor_name': '',
         'supervisor_email': '',
     },
-    'lobot_cse2026': {
-        'display': 'Lobot Compute Resources for CSE2026',
+    'lobot_othack': {
+        'display': 'Lobot Compute Resources for OT Hackathon',
         'supervisor_name': '',
         'supervisor_email': '',
     },

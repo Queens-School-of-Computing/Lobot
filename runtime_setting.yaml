@@ -138,7 +138,7 @@ nodeaccess:
   - group-explorers
   - nafiz95
   - schorm
-  lobot_cse2026:
+  lobot_othack:
   - falaca
   - steven-hh-ding
   - wiegerthefarmer
@@ -260,10 +260,9 @@ lab_groups:
   lobot_blackwell:
   - lobot_blackwell
   - bamlab
-  lobot_cse2026:
+  lobot_othack:
   - digilab
   - lobot_a5000
-  - lobot_a40
   digilab_a40:
   - digilab
   - lobot_a40
@@ -299,8 +298,8 @@ supervisors:
     display: Lobot Compute Resources (NVIDIA A5000 GPU 24G)
     supervisor_name: ''
     supervisor_email: ''
-  lobot_cse2026:
-    display: Lobot Compute Resources for CSE2026
+  lobot_othack:
+    display: Lobot Compute Resources for OT Hackathon
     supervisor_name: ''
     supervisor_email: ''
   bamlab:
