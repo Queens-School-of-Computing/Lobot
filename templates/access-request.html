@@ -84,6 +84,19 @@
       color: #664d03;
       margin-top: 16px;
     }
+    .alert-signin {
+      background: #e7f1ff;
+      border: 1px solid #b6d4fe;
+      border-radius: 6px;
+      padding: 12px 16px;
+      color: #052c65;
+      margin: 0 0 20px;
+    }
+    [data-bs-theme="dark"] .alert-signin {
+      background: #031633;
+      border-color: #084298;
+      color: #9ec5fe;
+    }
     [data-bs-theme="dark"] .alert-notice {
       background: #332701;
       border-color: #997404;
@@ -142,6 +155,15 @@
           You aren't set up as a Lobot user yet. Please fill in your details to register.
           {% endif %}
         </div>
+        {% else %}
+        <div class="alert-signin">
+          <a class="btn btn-sm btn-primary" href="{{ login_url }}">Sign in with GitHub</a>
+          <div style="margin-top:8px">
+            <strong>Recommended</strong> if you're already in the Queen's School of Computing
+            GitHub organization: it fills in your details and confirms the request is from you.
+            New to Lobot? Fill in the form below.
+          </div>
+        </div>
         {% endif %}
 
         <div class="mb-3">
@@ -167,8 +189,6 @@
           <div id="gh-check" class="gh-check" aria-live="polite"></div>
           <div class="form-text text-muted">
             Your username on github.com (e.g. github.com/<strong>your-username</strong>).
-            Already in the Queen's School of Computing GitHub organization?
-            <a href="{{ login_url }}">Sign in first</a>.
           </div>
           {% endif %}
         </div>
