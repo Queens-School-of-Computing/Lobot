@@ -39,4 +39,4 @@ jobs:
           branch: update-jupyter-configs
           add-paths: ./runtime_setting.yaml
           labels: infra,bot
-          team-reviewers: reviewers
+          # team-reviewers: reviewers  (TEMPORARY: automerge-othack.yml requests review when it does not merge)

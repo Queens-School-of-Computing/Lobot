@@ -2,7 +2,9 @@ name: Auto-merge OT Hackathon access PRs
 
 # TEMPORARY (OT Hackathon). Merges the bot's automated config PR whenever it
 # adds or removes users in nodeaccess.lobot_othack, even if it also carries
-# other changes. PRs with no othack membership change are left for review.
+# other changes. Otherwise it requests a review from the reviewers team
+# (the PR-creating workflows no longer do: restore their team-reviewers
+# lines when removing this).
 # Remove this file and .github/scripts/othack-members-changed.py after the
 # hackathon.
 #
@@ -52,14 +54,38 @@ jobs:
       - run: pip install -r ./requirements.txt
 
       - name: lobot_othack membership changed?
-        run: python3 ./.github/scripts/othack-members-changed.py base.yaml head.yaml
+        id: check
+        run: |
+          if python3 ./.github/scripts/othack-members-changed.py base.yaml head.yaml; then
+            echo "merge=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "merge=false" >> "$GITHUB_OUTPUT"
+          fi
 
       # PR_BOT_TOKEN (not GITHUB_TOKEN) so the push to main triggers
       # push-to-gitlab.yml like a normal merge.
       - name: Merge
+        if: steps.check.outputs.merge == 'true'
         env:
           GH_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
         run: |
           gh pr merge "${{ github.event.pull_request.number }}" \
             --repo "${{ github.repository }}" --squash \
             --match-head-commit "${{ github.event.pull_request.head.sha }}"
+
+      # The PR-creating workflows no longer request reviews (so auto-merged
+      # PRs send no review email). Ask the reviewers team here instead, only
+      # when this PR is not being merged: no othack change, or any step
+      # failed. Skipped if the team is already requested (no repeat emails).
+      - name: Request review (not auto-merged)
+        if: ${{ !cancelled() && (steps.check.outputs.merge != 'true' || failure()) }}
+        env:
+          GH_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          if gh api "repos/$REPO/pulls/$PR/requested_reviewers" --jq '.teams[].slug' | grep -qx reviewers; then
+            echo "reviewers team already requested"
+          else
+            gh api -X POST "repos/$REPO/pulls/$PR/requested_reviewers" -f 'team_reviewers[]=reviewers'
+          fi
