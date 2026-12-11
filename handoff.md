@@ -1,6 +1,6 @@
 # Handoff — Lobot / QSC Cluster Work
 
-**Date:** 2026-08-19
+**Date:** 2026-08-19 (§1.4 OT Hackathon automation added 2026-12-11)
 **Author:** Claude Code session with Aaron Visser
 **Scope:** Current goals, session outcomes, and a digest of persistent memory for whoever (or whatever) picks this up next.
 
@@ -36,19 +36,59 @@ GitHub each changed build) and `IMAGE-COMPONENTS.md` (static stack inventory).
 Nightly builds are version-driven instead of CACHE_BUST-driven. See
 `project_qsc_version_tracking.md` for the full mechanism.
 
-### 1.4 Backburner / future
+### 1.4 OT Hackathon auto-approval — TEMPORARY, LIVE since 2026-12-11 ⚠️
+Requests for the `lobot_othack` resource group ("Lobot Compute Resources for
+OT Hackathon") go through with no person approving them:
+
+1. **Request email → qsc-lobot.** Aaron's Outlook web rule forwards emails
+   from `lobot@cs.queensu.ca` whose subject includes
+   `Lobot Compute Resources for OT Hackathon` to `qsc-lobot@queensu.ca`.
+   The flow there updates the SharePoint "Cluster Users" list. Forwarding
+   to that address is normally how a request gets approved.
+2. **Bot PR → main.** `.github/workflows/automerge-othack.yml` runs on the
+   bot's (`qsc-bot`) `update-jupyter-configs` PR. It calls
+   `.github/scripts/othack-members-changed.py` to compare
+   `runtime_setting.yaml` on `main` and in the PR. If any user was **added
+   to or removed from** `nodeaccess.lobot_othack`, it squash-merges the PR
+   with `PR_BOT_TOKEN`.
+   - The whole PR merges, including any other pending SharePoint changes
+     that happen to be in it. Aaron chose this so hackathon users get in
+     quickly.
+   - PRs that don't change `lobot_othack` still wait for review.
+   - It runs as `pull_request_target`, so the checker always comes from
+     `main` and a PR can't change it.
+   - It uses `PR_BOT_TOKEN`, not `GITHUB_TOKEN`, so the merge still
+     triggers `push-to-gitlab.yml`.
+
+**Permissions (checked 2026-12-11):**
+- Branch protection on `main` requires no PR review and has no push
+  restrictions.
+- Linear history is required, which is why the workflow squash-merges.
+- `qsc-bot` has Write access.
+- No real run had happened yet when this was written. If a PR doesn't
+  merge, the **Merge** step's error in Actions says why, and the PR can be
+  merged by hand.
+
+**Remove after the hackathon:** delete the Outlook rule and both files above.
+If you clear everyone out of `lobot_othack` in SharePoint first, that PR
+merges on its own, along with anything else in it. To review it, delete the
+workflow first.
+
+### 1.5 Backburner / future
 - Slack notifications for image scripts (listed as future work in IMAGE-MANAGEMENT.md)
 - Self-hosting assets instead of `raw.githubusercontent.com` (see `project_cdn_migration.md`)
 - ChromeDriver-style version pinning audit elsewhere if Selenium issues persist
 
-Nothing new is currently flagged as an open goal beyond the backburner list
-above — the three items that headlined the previous handoff (2026-06-10) are
-all complete.
+The only open item besides the backburner list above is removing the
+temporary OT Hackathon automation (1.4) once the hackathon is over.
 
 ---
 
 ## 2. What Happened Recently
 
+- **2026-12-11:** OT Hackathon auto-approval set up (§1.4): Outlook
+  forward rule, plus the auto-merge workflow (`b65d2b8`). Removals were
+  added in `2dd92a6`.
 - **2026-08-17/19:** Added `flock`-based self-locking to
   `build_push_qscimages.sh` so a second concurrent invocation exits
   immediately instead of racing. Docs (`BUILD-PUSH-QSCIMAGES.md` + `.html`)
@@ -116,3 +156,4 @@ Persistent memory lives at `~/.claude/projects/-Users-aaron-Documents-GitHub-Que
 | Build doc | `gpu-jupyter-latest/BUILD-PUSH-QSCIMAGES.md` + `.html` |
 | Dated Dockerfiles | `gpu-jupyter-latest/.build/Dockerfile.20260313`, `.20260424` |
 | Fragment with QSC packages | `gpu-jupyter-latest/custom/qscpackages.Dockerfile` |
+| OT Hackathon auto-merge (temporary) | `Lobot/.github/workflows/automerge-othack.yml` + `.github/scripts/othack-members-changed.py` |
