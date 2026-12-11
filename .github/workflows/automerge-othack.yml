@@ -6,11 +6,13 @@ name: Auto-merge OT Hackathon access PRs
 # Remove this file and .github/scripts/othack-members-changed.py after the
 # hackathon.
 #
-# pull_request_target runs the workflow and checker from main, so a PR can't
-# change the rules it is judged by; the PR's files are only read, never run.
+# Uses pull_request: pull_request_target failed to start in this repo
+# (startup_failure, PR #225, 2026-12-11). The checker is still taken from
+# main and the PR's files are only read, never run. Only accounts that can
+# push to this repo can open a same-repo PR, and the job skips fork PRs.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
     branches: [main]
 
@@ -30,6 +32,7 @@ jobs:
       - name: Check out main
         uses: actions/checkout@v5
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Fetch the PR head (not checked out)
