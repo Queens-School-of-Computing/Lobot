@@ -1,9 +1,10 @@
 name: Auto-merge OT Hackathon access PRs
 
 # TEMPORARY (OT Hackathon). Merges the bot's automated config PR whenever it
-# adds users to nodeaccess.lobot_othack, even if it also carries other changes.
-# PRs with no new othack users are left for review. Remove this file and
-# .github/scripts/othack-new-users.py after the hackathon.
+# adds or removes users in nodeaccess.lobot_othack, even if it also carries
+# other changes. PRs with no othack membership change are left for review.
+# Remove this file and .github/scripts/othack-members-changed.py after the
+# hackathon.
 #
 # pull_request_target runs the workflow and checker from main, so a PR can't
 # change the rules it is judged by; the PR's files are only read, never run.
@@ -47,8 +48,8 @@ jobs:
           python-version: 3.14
       - run: pip install -r ./requirements.txt
 
-      - name: New users in lobot_othack?
-        run: python3 ./.github/scripts/othack-new-users.py base.yaml head.yaml
+      - name: lobot_othack membership changed?
+        run: python3 ./.github/scripts/othack-members-changed.py base.yaml head.yaml
 
       # PR_BOT_TOKEN (not GITHUB_TOKEN) so the push to main triggers
       # push-to-gitlab.yml like a normal merge.
