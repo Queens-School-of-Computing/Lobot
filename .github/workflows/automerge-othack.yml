@@ -1,0 +1,61 @@
+name: Auto-merge OT Hackathon access PRs
+
+# TEMPORARY (OT Hackathon). Merges the bot's automated config PR whenever it
+# adds users to nodeaccess.lobot_othack, even if it also carries other changes.
+# PRs with no new othack users are left for review. Remove this file and
+# .github/scripts/othack-new-users.py after the hackathon.
+#
+# pull_request_target runs the workflow and checker from main, so a PR can't
+# change the rules it is judged by; the PR's files are only read, never run.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+
+concurrency:
+  group: automerge-othack-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  automerge:
+    if: github.event.pull_request.head.ref == 'update-jupyter-configs' &&
+        github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Fetch the PR head (not checked out)
+        run: git fetch origin "${{ github.event.pull_request.head.sha }}"
+
+      - name: Extract runtime_setting.yaml from main and the PR
+        env:
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git show "origin/main:runtime_setting.yaml" > base.yaml
+          git show "$HEAD:runtime_setting.yaml"       > head.yaml
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: 3.14
+      - run: pip install -r ./requirements.txt
+
+      - name: New users in lobot_othack?
+        run: python3 ./.github/scripts/othack-new-users.py base.yaml head.yaml
+
+      # PR_BOT_TOKEN (not GITHUB_TOKEN) so the push to main triggers
+      # push-to-gitlab.yml like a normal merge.
+      - name: Merge
+        env:
+          GH_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
+        run: |
+          gh pr merge "${{ github.event.pull_request.number }}" \
+            --repo "${{ github.repository }}" --squash \
+            --match-head-commit "${{ github.event.pull_request.head.sha }}"
