@@ -70,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PR_BOT_TOKEN }}
         run: |
           gh pr merge "${{ github.event.pull_request.number }}" \
-            --repo "${{ github.repository }}" --squash \
+            --repo "${{ github.repository }}" --rebase \
             --match-head-commit "${{ github.event.pull_request.head.sha }}"
 
       # The PR-creating workflows no longer request reviews (so auto-merged
