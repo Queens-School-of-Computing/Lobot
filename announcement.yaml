@@ -1,4 +1,4 @@
 announcement_prod: >
-  June 08 2026 - "Submit a request" tab is live. Nightly builds are now available! 
+  Dec 15 2026 - Lobot's JupyterHub was upgraded today with security and stability fixes. The VS Code connection error some of you saw this afternoon is fixed: reload the VS Code tab, or stop and start your server. Still having trouble? Email help@cs.queensu.ca.
 announcement_dev: >
-  June 05 2026 -[dev] "Submit a request" tab is live. Nightly builds are now available! 
+  Dec 15 2026 -[dev] JupyterHub upgraded to chart 4.5.0 (JupyterHub 5.5.5); proxy pinned to CHP 5.3.0 for the VS Code fix.
