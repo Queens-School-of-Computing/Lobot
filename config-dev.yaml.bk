@@ -3,11 +3,12 @@
 proxy:
   chp:
     image:
-      # TEST 2026-12-15: chart 4.5.0 ships CHP 5.4.0 (http-proxy-3 2.x), which
-      # breaks VS Code (code-server via jupyter-server-proxy): websocket "503 read
-      # ECONNRESET" and "Uncaught Exception: write EPIPE" in the proxy. 4.6.3 fixed
-      # it on dev but lacks the socket-leak fix from 5.1.0. Testing 5.3.0, the last
-      # release on http-proxy-3 1.x, which has the leak fix.
+      # Chart 4.5.0 ships CHP 5.4.0, whose move to http-proxy-3 2.x breaks VS Code
+      # (code-server via jupyter-server-proxy): its websocket gets "503 read
+      # ECONNRESET" and the proxy logs "Uncaught Exception: write EPIPE". Tested on
+      # dev 2026-12-15: 5.3.0 (http-proxy-3 1.x) works and keeps the socket-leak fix
+      # from 5.1.0; 4.6.3 also works but lacks that fix. Remove this pin once a CHP
+      # release after 5.4.0 fixes it (test VS Code on dev first).
       tag: "5.3.0"
 singleuser:
   image:
