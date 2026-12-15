@@ -53,6 +53,10 @@ singleuser:
   uid: 0
   #uid: 1000 
   cmd: start-singleuser.py
+  # The chart sets c.KubeSpawner.start_timeout from this (default 300), which
+  # overrides c.Spawner.start_timeout in hub.extraConfig, so set it here. 480s
+  # covers lobot_blackwell MIG repartitioning (see the custom_options_form block).
+  startTimeout: 480
   storage:
     capacity: 50Gi
     dynamic:
@@ -1063,6 +1067,8 @@ hub:
       # pre_spawn_hook: up to two poll cycles of MIG_STATE_POLL_TIMEOUT (180s
       # each, one retry on failure) plus normal pod start time.
       c.Spawner.http_timeout = 480
+      # start_timeout here is overridden by the chart's c.KubeSpawner.start_timeout;
+      # the effective value is singleuser.startTimeout.
       c.Spawner.start_timeout = 480
       #c.Spawner.http_timeout = 3600
       #c.Spawner.start_timeout = 3600
