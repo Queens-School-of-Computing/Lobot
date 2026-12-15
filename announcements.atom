@@ -2,7 +2,13 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Lobot Announcements</title>
   <id>https://lobot.cs.queensu.ca/announcements/feed</id>
-  <updated>2026-02-24T00:00:00Z</updated>
+  <updated>2026-12-15T00:00:00Z</updated>
+  <entry>
+    <title>JupyterHub Upgraded</title>
+    <id>tag:lobot.cs.queensu.ca,2026-12-15:jupyterhub-upgrade-1</id>
+    <updated>2026-12-15T00:00:00Z</updated>
+    <summary>Lobot's JupyterHub was upgraded with security and stability fixes. The VS Code connection error seen on Dec 15 is fixed: reload the VS Code tab, or stop and start your server. Still having trouble? Email help@cs.queensu.ca.</summary>
+  </entry>
   <entry>
     <title>Updates Complete!</title>
     <id>tag:lobot.cs.queensu.ca,2026-02-24:updates-complete-1</id>
