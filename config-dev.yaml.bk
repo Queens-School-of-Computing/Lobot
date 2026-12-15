@@ -1,5 +1,13 @@
 # Development environment overrides for config.yaml.bk
 # Deploy with: helm upgrade ... -f config.yaml.bk -f config-dev.yaml.bk
+proxy:
+  chp:
+    image:
+      # TEST 2026-12-15: chart 4.5.0 ships CHP 5.4.0 (http-proxy-3 2.x), and VS Code
+      # (code-server via jupyter-server-proxy) fails: websocket "503 read ECONNRESET"
+      # plus "Uncaught Exception: write EPIPE" in the proxy. Pin back to the last 4.x
+      # CHP to confirm. Temporary: 4.6.x still has the socket leak fixed in CHP 5.1.0.
+      tag: "4.6.3"
 singleuser:
   image:
     tag: 13.0.2cudnn-2.20.0tf-matlab-ollama-claude-qsc-u24.04-20260313
