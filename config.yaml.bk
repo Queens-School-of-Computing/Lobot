@@ -1689,9 +1689,29 @@ hub:
           spwnr.log.info('  socsharedstorage with ' + str(lab))
           spwnr.storage_class = str('caslab-retain-r1')
         
+        # Add extra volumes/mounts to the pod. Chart 4.x (KubeSpawner 7) sets
+        # spwnr.volumes / volume_mounts as dicts (sorted by key into the pod
+        # spec); older charts used lists, where .extend() worked but a dict has
+        # no .extend(), so every spawn here failed. Handles both, and skips
+        # entries already present (the spawner object is reused across a
+        # user's restarts, so a plain extend would add duplicates).
+        def _add_volumes(vols, mounts):
+          if isinstance(spwnr.volumes, dict):
+            for v in vols:
+              spwnr.volumes[v['name']] = v
+          else:
+            _have = {v.get('name') for v in spwnr.volumes}
+            spwnr.volumes.extend(v for v in vols if v['name'] not in _have)
+          if isinstance(spwnr.volume_mounts, dict):
+            for m in mounts:
+              spwnr.volume_mounts['lobot-' + m['mountPath']] = m
+          else:
+            _have = {m.get('mountPath') for m in spwnr.volume_mounts}
+            spwnr.volume_mounts.extend(m for m in mounts if m['mountPath'] not in _have)
+
         #if lab in ('bamlab'):
         if lab in ('bamlab', 'lobot_blackwell'):    #commented out to fix up RWO with other shared volumes.
-          spwnr.volumes.extend([
+          _add_volumes([
                  {
                          "name": "pv-bamlabshareddata",
                          "persistentVolumeClaim": {"claimName": "pvc-bamlabshareddata"}
@@ -1700,8 +1720,7 @@ hub:
                          "name": "pvc-6cefcf15-7c4f-4034-9e93-712fff961490",
                          "persistentVolumeClaim": {"claimName": "claim-21at45"}
                  }
-          ])
-          spwnr.volume_mounts.extend([
+          ], [
                  {
                          "mountPath": "/home/jovyan/bamlabshareddata",
                          "name": "pv-bamlabshareddata"
@@ -1712,15 +1731,14 @@ hub:
                  }
           ])
           if username in ('nafiz95', 'wiegerthefarmer'):
-            spwnr.volumes.extend([
+            _add_volumes([
                    {"name": "pv-bamlab-ildpatients", "persistentVolumeClaim": {"claimName": "pvc-bamlab-ildpatients"}},
                    {"name": "pv-bamlab-nafiz4tb", "persistentVolumeClaim": {"claimName": "pvc-bamlab-nafiz4tb"}},
-                   {"name": "nfs-nafiz25tb", "hostPath": {"path": "/mnt/nafiz25TB"}}, 
-            ])
-            spwnr.volume_mounts.extend([
+                   {"name": "nfs-nafiz25tb", "hostPath": {"path": "/mnt/nafiz25TB"}},
+            ], [
                    {"mountPath": "/home/jovyan/bamlab_ildpatients", "name": "pv-bamlab-ildpatients"},
                    {"mountPath": "/home/jovyan/nafiz4tb", "name": "pv-bamlab-nafiz4tb"},
-                   {"mountPath": "/home/jovyan/nafiz25TB", "name": "nfs-nafiz25tb"},  
+                   {"mountPath": "/home/jovyan/nafiz25TB", "name": "nfs-nafiz25tb"},
             ])
         req_gpu_slices = int(options["gpu_limit"][0])
         if lab == MIG_LAB and 'mig_profile' in options and req_gpu_slices > 0:
