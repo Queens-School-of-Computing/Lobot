@@ -99,6 +99,14 @@ hub:
         - read:user
     JupyterHub:
       authenticator_class: github
+    KubeSpawner:
+      # KubeSpawner 7.1+ (chart 4.5.0): with remember_pvc_name on, a user whose
+      # saved state names a PVC skips PVC creation, so if that PVC was deleted
+      # the pod waits forever ("persistentvolumeclaim not found"). Off = try to
+      # create the PVC on every spawn (409 already-exists is fine), the pre-7
+      # behaviour. Safe with GitHub usernames: [a-z0-9-] names are the same
+      # under the old and new slug schemes, so no PVC gets renamed.
+      remember_pvc_name: false
 
   #Clone custom JupyterHub templates into a volume
   initContainers:
