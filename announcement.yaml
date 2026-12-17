@@ -1,4 +1,4 @@
 announcement_prod: >
-  Dec 17 2026 - Lobot is offline for maintenance today. New servers will not start until the maintenance is complete. Please do not contact help@cs.queensu.ca or Aaron about this. Watch your email for the announcement that the maintenance is complete.
+  Dec 17 2026 - Maintenance is complete and Lobot is back. The cluster software and GPU drivers were updated. Servers that were stopped this morning need to be started again; your files are safe. Problems? Email help@cs.queensu.ca.
 announcement_dev: >
   Dec 15 2026 -[dev] JupyterHub upgraded to chart 4.5.0 (JupyterHub 5.5.5); proxy pinned to CHP 5.3.0 for the VS Code fix.

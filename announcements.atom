@@ -2,7 +2,13 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Lobot Announcements</title>
   <id>https://lobot.cs.queensu.ca/announcements/feed</id>
-  <updated>2026-12-15T00:00:00Z</updated>
+  <updated>2026-12-17T00:00:00Z</updated>
+  <entry>
+    <title>Maintenance Complete</title>
+    <id>tag:lobot.cs.queensu.ca,2026-12-17:maintenance-complete-1</id>
+    <updated>2026-12-17T00:00:00Z</updated>
+    <summary>The Dec 17 maintenance is complete. The cluster software (Kubernetes 1.36) and GPU drivers were updated on every node. Servers that were stopped this morning need to be started again; your files are safe. Problems? Email help@cs.queensu.ca.</summary>
+  </entry>
   <entry>
     <title>JupyterHub Upgraded</title>
     <id>tag:lobot.cs.queensu.ca,2026-12-15:jupyterhub-upgrade-1</id>
