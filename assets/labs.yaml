@@ -133,7 +133,7 @@ labs:
       - {value: "64G",  label: "64G RAM"}
     ram_help: "The amount of memory to be allocated. Choose minimum, only choose >32G if authorized."
 
- digilab_individual:
+  digilab_individual:
     cpu_label: DUAL AMD EPYC 7H12
     cpu_help: "Reserved number of cores. Server will use more if needed and available automatically."
     cpu_options:
@@ -171,10 +171,11 @@ labs:
       - {value: "16.0", label: "16"}
       - {value: "32.0", label: "32"}
     gpu_options:
-      - {value: "1",  label: "1x H100 NVL (96G)"}
-      - {value: "2",  label: "2x H100 NVL (96G)"}
+      # netfusion's 2 H100s are time-sliced, 4 shares each (device-plugin profile h100, 2026-12-17).
+      # A share gets a GPU to itself while one is idle; GPU memory is not split between shares.
+      - {value: "1",  label: "1x H100 NVL (96G, shared when busy)", default: true}
+      - {value: "2",  label: "2x H100 NVL (96G, shared when busy)"}
       - {value: "0",  label: "I don't need a GPU for now."}
-      - {value: "-1", label: "*Experimental* Share All GPUs with other sessions", default: true}
     ram_options:
       - {value: "8G",   label: "8G",   default: true}
       - {value: "32G",  label: "32G"}
